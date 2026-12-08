@@ -7,7 +7,9 @@ import java.time.temporal.ChronoUnit
 
 /* Pure Kotlin: no Android types, covered by ModelTest. Times are epoch millis. */
 
-enum class Kind(val label: String) { MEDICINE("Medicine"), WORKOUT("Workout"), HABIT("Habit") }
+enum class Kind(val label: String) { MEDICINE("Medicine"), SUPPLEMENT("Supplement"), WORKOUT("Workout"), HABIT("Habit");
+    val isPill get() = this == MEDICINE || this == SUPPLEMENT
+}
 enum class Repeat { DAILY, WEEKDAYS, EVERY_N_DAYS }
 enum class Status { TAKEN, SKIPPED, MISSED }
 

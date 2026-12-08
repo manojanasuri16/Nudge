@@ -1,4 +1,4 @@
-Nudge reminds you to take your medicine, do your workout and keep your habits. Everything stays on your phone.
+Nudge reminds you to take your medicine and supplements, do your workout and keep your habits. Everything stays on your phone.
 
 - Your next dose is shown big on the first screen. Tap it when done.
 - Take, snooze 15 minutes or skip straight from the notification.

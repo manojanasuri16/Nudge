@@ -36,9 +36,10 @@ val Paper = Color(0xFFEAF0F6)
 val Sun = Color(0xFFFFD66B)
 val Mint = Color(0xFF8FD3C1)
 val Lilac = Color(0xFFB9B4F0)
+val Coral = Color(0xFFFFB4A2)
 val Danger = Color(0xFF9B1C3A)
 
-fun Kind.color() = when (this) { Kind.MEDICINE -> Sun; Kind.WORKOUT -> Lilac; Kind.HABIT -> Mint }
+fun Kind.color() = when (this) { Kind.MEDICINE -> Sun; Kind.SUPPLEMENT -> Coral; Kind.WORKOUT -> Lilac; Kind.HABIT -> Mint }
 
 @OptIn(ExperimentalTextApi::class)
 private val Bricolage = FontFamily(

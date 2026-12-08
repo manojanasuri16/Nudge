@@ -81,7 +81,7 @@ object Alarms {
                 FLAGS,
             ),
         ).build()
-        val done = if (group.all { it.reminder.kind == Kind.MEDICINE }) "Taken" else "Done"
+        val done = if (group.all { it.reminder.kind.isPill }) "Taken" else "Done"
         val b = builder(c).setContentTitle(title).setContentText(text)
             .addAction(action(done, "taken")).addAction(action("Snooze 15m", "snooze")).addAction(action("Skip", "skip"))
         if (!hide) b.setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))

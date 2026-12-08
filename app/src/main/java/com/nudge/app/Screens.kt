@@ -213,7 +213,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
         if (next != null) NextPill(next, now, data.snoozes[next.key]?.let(::snoozedTo)) { mark(next, Status.TAKEN) }
         else {
             Compartment(if (data.reminders.isEmpty()) "Nothing here yet" else "All clear", Mint) {
-                T(if (data.reminders.isEmpty()) "Add your first medicine, workout or habit." else "Nothing left for today.", modifier = Modifier.padding(horizontal = 8.dp))
+                T(if (data.reminders.isEmpty()) "Add your first medicine, supplement, workout or habit." else "Nothing left for today.", modifier = Modifier.padding(horizontal = 8.dp))
             }
         }
         if (alsoDue.size > 1) {
@@ -290,7 +290,7 @@ private fun NextPill(o: Occurrence, now: Long, snoozed: String?, onTaken: () -> 
 @Composable
 private fun AllScreen(data: Data, go: (String) -> Unit) {
     val today = LocalDate.now()
-    Page("Reminders", "Medicine, workouts and habits", bottom = { AddBar(go) }) {
+    Page("Reminders", "Medicine, supplements, workouts and habits", bottom = { AddBar(go) }) {
         Kind.entries.forEach { kind ->
             val list = data.reminders.filter { it.kind == kind }
             if (list.isNotEmpty()) {

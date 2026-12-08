@@ -76,7 +76,7 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
             id = old?.id ?: System.currentTimeMillis(), kind = kind, name = name.trim(), detail = detail.trim(),
             times = times.toList(), repeat = repeat, weekdays = weekdays, everyDays = every ?: 2,
             start = start, end = end, paused = old?.paused ?: false,
-            stock = if (kind == Kind.MEDICINE) stock.toIntOrNull() else null,
+            stock = if (kind.isPill) stock.toIntOrNull() else null,
         )
         Store.update(activity) { it.save(r, System.currentTimeMillis(), ZoneId.systemDefault()) }
         // Ask for notifications at the moment they first matter.
@@ -90,11 +90,13 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
         back = { go(if (old == null) "today" else "detail:${old.id}") }, backLabel = "Cancel",
         bottom = { Big("Save", Modifier.fillMaxWidth().padding(16.dp, 8.dp), enabled = valid, onClick = ::save) },
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Kind.entries.forEach { k -> Choice(k.label, kind == k, Modifier.weight(1f)) { kind = k } }
+        Kind.entries.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { k -> Choice(k.label, kind == k, Modifier.weight(1f)) { kind = k } }
+            }
         }
         Field("Name", name) { name = it }
-        Field(if (kind == Kind.MEDICINE) "Dose, e.g. 1 tablet after food" else "Note (optional)", detail) { detail = it }
+        Field(if (kind.isPill) "Dose, e.g. 1 tablet after food" else "Note (optional)", detail) { detail = it }
 
         Compartment("What time?", Sun) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,7 +150,7 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
             else if (end != null) T("Last day: ${date(end)}", 13)
         }
 
-        if (kind == Kind.MEDICINE) Field("Pills left (optional)", stock, number = true) { stock = it.filter(Char::isDigit).take(5) }
+        if (kind.isPill) Field("Pills left (optional)", stock, number = true) { stock = it.filter(Char::isDigit).take(5) }
     }
 
     if (hours) {

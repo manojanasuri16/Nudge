@@ -1,6 +1,6 @@
 # Nudge
 
-Offline Android reminders for medicine, workouts and habits. No account, no ads, no internet permission.
+Offline Android reminders for medicine, supplements, workouts and habits. No account, no ads, no internet permission.
 
 <p>
 <img src="appdrop/screenshots/01-today.png" width="220">
