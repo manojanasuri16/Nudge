@@ -8,7 +8,7 @@ Offline Android reminders for medicine, workouts and habits. No account, no ads,
 <img src="appdrop/screenshots/03-reminders.png" width="220">
 </p>
 
-[Download from AppDrop](https://appdrop-store.vercel.app) (Android 8.0+)
+[Download from AppDrop](https://appdrop-store.vercel.app/apps/nudge) (Android 8.0+)
 
 ## Build
 
