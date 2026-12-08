@@ -291,10 +291,13 @@ private fun NextPill(o: Occurrence, now: Long, snoozed: String?, onTaken: () -> 
 private fun AllScreen(data: Data, go: (String) -> Unit) {
     val today = LocalDate.now()
     Page("Reminders", "Medicine, supplements, workouts and habits", bottom = { AddBar(go) }) {
-        Kind.entries.forEach { kind ->
-            val list = data.reminders.filter { it.kind == kind }
+        // Day start to day end, by each reminder's first time.
+        val sorted = data.reminders.sortedBy { it.times.minOrNull() ?: 0 }
+        listOf(Triple("Morning", 0, Sun), Triple("Afternoon", 12 * 60, Coral), Triple("Evening", 17 * 60, Lilac)).forEach { (label, from, color) ->
+            val to = when (from) { 0 -> 12 * 60; 12 * 60 -> 17 * 60; else -> 24 * 60 }
+            val list = sorted.filter { (it.times.minOrNull() ?: 0) in from until to }
             if (list.isNotEmpty()) {
-                Compartment(kind.label, kind.color()) {
+                Compartment(label, color) {
                     list.forEach { r ->
                         val ended = r.end != null && r.end < today
                         val end = when {
@@ -303,7 +306,7 @@ private fun AllScreen(data: Data, go: (String) -> Unit) {
                             r.end != null -> "till ${date(r.end)}"
                             else -> ""
                         }
-                        Pill(r.name, r.schedule(), end, open = !ended && !r.paused) { go("detail:${r.id}") }
+                        Pill(r.name, "${r.kind.label} · ${r.schedule()}", end, open = !ended && !r.paused) { go("detail:${r.id}") }
                     }
                 }
             }

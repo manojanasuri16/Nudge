@@ -116,7 +116,7 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
         Compartment("Which days?", Lilac) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Choice("Daily", repeat == Repeat.DAILY, Modifier.weight(1f)) { repeat = Repeat.DAILY }
-                Choice("Weekdays", repeat == Repeat.WEEKDAYS, Modifier.weight(1f)) { repeat = Repeat.WEEKDAYS }
+                Choice("Pick days", repeat == Repeat.WEEKDAYS, Modifier.weight(1f)) { repeat = Repeat.WEEKDAYS; if (weekdays == 127) weekdays = 0 }
                 Choice("Every N", repeat == Repeat.EVERY_N_DAYS, Modifier.weight(1f)) { repeat = Repeat.EVERY_N_DAYS }
             }
             if (repeat == Repeat.WEEKDAYS) {
