@@ -1,0 +1,23 @@
+{
+  "slug": "nudge",
+  "kind": "android",
+  "name": "Nudge",
+  "tagline": "Offline reminders for medicine, workouts and habits. No account, no internet.",
+  "category": "Health & Fitness",
+  "developer": "Manoj Anasuri",
+  "accentColor": "#17324d",
+  "packageName": "com.nudge.app",
+  "repo": "manojanasuri16/Nudge",
+  "visibility": "public",
+  "icon": "appdrop/icon.png",
+  "screenshots": [
+    "appdrop/screenshots/01-today.png",
+    "appdrop/screenshots/02-history.png",
+    "appdrop/screenshots/03-reminders.png",
+    "appdrop/screenshots/04-course.png",
+    "appdrop/screenshots/05-add.png",
+    "appdrop/screenshots/06-settings.png"
+  ],
+  "descriptionFile": "appdrop/description.md",
+  "assetPattern": "Nudge-*.apk"
+}

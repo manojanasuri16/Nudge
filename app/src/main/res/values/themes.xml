@@ -1,0 +1,9 @@
+<resources>
+    <color name="icon_bg">#8FD3C1</color>
+    <style name="Nudge" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_bg</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29" xmlns:tools="http://schemas.android.com/tools">false</item>
+        <item name="android:colorAccent">#17324D</item>
+    </style>
+    <color name="window_bg">#EAF0F6</color>
+</resources>
