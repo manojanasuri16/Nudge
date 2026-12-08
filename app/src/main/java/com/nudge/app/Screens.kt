@@ -1,16 +1,7 @@
 package com.nudge.app
 
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.BorderStroke
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -105,12 +96,13 @@ fun LockScreen(onUnlock: () -> Unit) {
 @Composable
 fun Page(
     title: String, sub: String = "", back: (() -> Unit)? = null, backLabel: String = "Back",
-    action: (@Composable () -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit = {},
+    action: (@Composable () -> Unit)? = null, add: (() -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Box(Modifier.weight(1f)) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (back != null) TextButton(back, Modifier.heightIn(min = 48.dp)) { T(backLabel, 16, FontWeight.Bold) }
@@ -122,7 +114,18 @@ fun Page(
                 action?.invoke()
             }
             content()
-            Spacer(Modifier.height(4.dp))
+            // room to scroll the last row clear of the plus button
+            Spacer(Modifier.height(if (add != null) 84.dp else 4.dp))
+        }
+        // rows fade out at the bottom edge instead of being sliced
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(Paper.copy(alpha = 0f), Paper))))
+        if (add != null) {
+            Surface(
+                add, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 12.dp).size(64.dp)
+                    .semantics { contentDescription = "Add reminder" },
+                shape = CircleShape, color = Sun, contentColor = Ink, border = BorderStroke(2.dp, Ink), shadowElevation = 6.dp,
+            ) { Box(contentAlignment = Alignment.Center) { T("+", 34, FontWeight.ExtraBold) } }
+        }
         }
         bottom()
     }
@@ -162,41 +165,30 @@ fun NudgeApp(activity: MainActivity) {
             val tabbed = screen in listOf("today", "all", "history")
             // the tab row already sits above the system bar
             Box(Modifier.weight(1f).then(if (tabbed) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
-                AnimatedContent(
-                    screen,
-                    transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 14 }) togetherWith fadeOut(tween(120)) },
-                    label = "screen",
-                ) { shown ->
-                    val shownId = shown.substringAfter(':', "0").toLong()
                 when {
-                    shown == "all" -> AllScreen(data, go)
-                    shown == "history" -> HistoryScreen(data, ::change)
-                    shown == "settings" -> SettingsScreen(activity, go)
-                    shown.startsWith("detail") -> data.reminders.find { it.id == shownId }?.let { DetailScreen(activity, data, it, go) } ?: AllScreen(data, go)
-                    shown.startsWith("edit") -> EditScreen(activity, data.reminders.find { it.id == shownId }, go)
+                    screen == "all" -> AllScreen(data, go)
+                    screen == "history" -> HistoryScreen(data, ::change)
+                    screen == "settings" -> SettingsScreen(activity, go)
+                    screen.startsWith("detail") -> data.reminders.find { it.id == id }?.let { DetailScreen(activity, data, it, go) } ?: AllScreen(data, go)
+                    screen.startsWith("edit") -> EditScreen(activity, data.reminders.find { it.id == id }, go)
                     else -> TodayScreen(data, go, ::change)
-                }
                 }
             }
             if (tabbed) {
                 Row(Modifier.navigationBarsPadding().padding(16.dp, 6.dp, 16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("today" to "Today", "all" to "Reminders", "history" to "History").forEach { (key, label) ->
-                        val fill by animateColorAsState(if (screen == key) Ink else Ink.copy(alpha = 0f), label = "tab")
-                        val text by animateColorAsState(if (screen == key) Color.White else Ink, label = "tabText")
                         Surface(
                             selected = screen == key, onClick = { screen = key }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(24.dp), color = fill, contentColor = text,
+                            shape = RoundedCornerShape(24.dp), color = if (screen == key) Ink else Color.Transparent,
+                            contentColor = if (screen == key) Color.White else Ink,
                         ) { Box(Modifier.padding(12.dp), Alignment.Center) { T(label, 15, FontWeight.Bold) } }
                     }
                 }
             }
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 148.dp))
     }
 }
-
-@Composable
-private fun AddBar(go: (String) -> Unit) = Big("Add reminder", Modifier.fillMaxWidth().padding(horizontal = 16.dp), solid = false) { go("edit:0") }
 
 @Composable
 private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data) -> Data) -> Unit) {
@@ -229,7 +221,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
         today.format(DateTimeFormatter.ofPattern("EEEE")),
         if (items.isEmpty()) date(today) else "${done.count { data.log[it.key]?.status == Status.TAKEN }} of ${items.size} done" + (if (streak > 0) " · $streak day streak" else ""),
         action = { Choice("Settings", false) { go("settings") } },
-        bottom = { AddBar(go) },
+        add = { go("edit:0") },
     ) {
         if (data.reminders.isNotEmpty() && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             Pill("Notifications are off", "Reminders cannot reach you", "fix") {
@@ -238,13 +230,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
         }
         if (data.reminders.isNotEmpty()) WeekStrip(data, now, today) { go("history") }
         if (next != null) {
-            AnimatedContent(
-                next,
-                transitionSpec = {
-                    (slideInHorizontally(spring(0.75f, 300f)) { it } + fadeIn()) togetherWith (slideOutHorizontally { -it } + fadeOut())
-                },
-                contentKey = { it.key }, label = "next",
-            ) { o -> NextPill(o, now, data.snoozes[o.key]?.let(::snoozedTo)) { mark(o, Status.TAKEN) } }
+            NextPill(next, now, data.snoozes[next.key]?.let(::snoozedTo)) { mark(next, Status.TAKEN) }
         } else {
             Compartment(if (data.reminders.isEmpty()) "Nothing here yet" else "All clear", Mint) {
                 T(if (data.reminders.isEmpty()) "Add your first task, habit, medicine or workout." else "Nothing left for today.", modifier = Modifier.padding(horizontal = 8.dp))
@@ -353,7 +339,7 @@ private fun AllScreen(data: Data, go: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     val active = data.reminders.count { !it.paused && !it.ended(today) }
-    Page("Reminders", "$active active", bottom = { AddBar(go) }) {
+    Page("Reminders", "$active active", add = { go("edit:0") }) {
         if (data.reminders.isNotEmpty()) {
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search reminders") },
@@ -423,11 +409,8 @@ private fun DetailScreen(activity: MainActivity, data: Data, r: Reminder, go: (S
         }
         if (course != null && total != null) {
             Compartment("Course", Color.White, "${course.second - course.first} days left") {
-                var grown by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { grown = true }
-                val progress by animateFloatAsState(if (grown) course.first / course.second.toFloat() else 0f, tween(700), label = "course")
                 LinearProgressIndicator(
-                    { progress }, Modifier.fillMaxWidth().height(14.dp),
+                    { course.first / course.second.toFloat() }, Modifier.fillMaxWidth().height(14.dp),
                     color = Ink, trackColor = Paper, gapSize = 0.dp, drawStopIndicator = {},
                 )
                 T("${date(r.start)} to ${date(r.end!!)} · $taken of $total doses", 13)

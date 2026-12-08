@@ -1,11 +1,5 @@
 package com.nudge.app
 
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -105,27 +99,12 @@ private fun Month(data: Data, now: Long, today: LocalDate, streak: Int, change: 
             TextButton({ move(1) }, Modifier.semantics { contentDescription = "Next month" }, enabled = month < YearMonth.from(today)) { T("›", 22, FontWeight.ExtraBold) }
         }
         Row { "MTWTFSS".forEach { c -> Box(Modifier.weight(1f), Alignment.Center) { T("$c", 13) } } }
-        AnimatedContent(
-            month,
-            transitionSpec = {
-                val way = if (targetState > initialState) 1 else -1
-                (slideInHorizontally { way * it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -way * it / 3 } + fadeOut())
-            },
-            label = "month",
-        ) { m ->
-            // the outgoing month keeps drawing during the slide, so it computes its own days
-            val inside = if (m == month) days else remember(data, m) {
-                (1..m.lengthOfMonth()).map { m.atDay(it) }.associateWith { if (it > today) emptyList() else data.statuses(it, now, zone) }
-            }
-            Column {
-                val cells = List(m.atDay(1).dayOfWeek.value - 1) { null } + inside.keys.toList()
-                cells.chunked(7).forEach { week ->
-                    Row {
-                        (week + List(7 - week.size) { null }).forEach { d ->
-                            if (d == null) Spacer(Modifier.weight(1f))
-                            else Day(d, inside.getValue(d), d == today, d.toEpochDay() == picked, d <= today, Modifier.weight(1f)) { picked = d.toEpochDay() }
-                        }
-                    }
+        val cells = List(month.atDay(1).dayOfWeek.value - 1) { null } + days.keys.toList()
+        cells.chunked(7).forEach { week ->
+            Row {
+                (week + List(7 - week.size) { null }).forEach { d ->
+                    if (d == null) Spacer(Modifier.weight(1f))
+                    else Day(d, days.getValue(d), d == today, d.toEpochDay() == picked, d <= today, Modifier.weight(1f)) { picked = d.toEpochDay() }
                 }
             }
         }

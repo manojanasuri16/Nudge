@@ -1,7 +1,5 @@
 package com.nudge.app
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -124,7 +122,7 @@ fun Modifier.outline(dashed: Boolean = false, radius: Int = 40) = drawBehind {
 @Composable
 fun Compartment(label: String, color: Color, note: String = "", content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(color, RoundedCornerShape(28.dp)).animateContentSize().padding(14.dp, 12.dp, 14.dp, 14.dp),
+        Modifier.fillMaxWidth().background(color, RoundedCornerShape(28.dp)).padding(14.dp, 12.dp, 14.dp, 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -152,8 +150,8 @@ fun Big(text: String, modifier: Modifier = Modifier, solid: Boolean = true, enab
 fun Choice(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         selected = on, onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp),
-        color = animateColorAsState(if (on) Ink else Color.White, label = "choice").value,
-        contentColor = animateColorAsState(if (on) Color.White else Ink, label = "choiceText").value, border = BorderStroke(2.dp, Ink),
+        color = if (on) Ink else Color.White,
+        contentColor = if (on) Color.White else Ink, border = BorderStroke(2.dp, Ink),
     ) {
         Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Alignment.Center) { T(text, 15, FontWeight.Bold) }
     }
