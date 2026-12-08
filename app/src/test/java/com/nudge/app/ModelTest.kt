@@ -75,4 +75,33 @@ class ModelTest {
         assertEquals(d, parseData(d.toJson()))
         assertThrows(Exception::class.java) { parseData("{}") }
     }
+
+    @Test fun backfillLogsEarlierDosesOnceAndKeepsStock() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = millis(day.plusDays(2), 12 * 60, zone)
+        val d = Data().save(med.copy(alarm = true), now, zone).backfill(med.id, now, zone)
+        assertEquals(5, d.log.values.count { it.status == Status.TAKEN }) // 2 + 2 + this morning
+        assertEquals(14, d.reminders.single().stock)
+        assertEquals(d, d.backfill(med.id, now, zone))
+        assertEquals(d, parseData(d.toJson()))
+    }
+
+    @Test fun streakCountsFullDaysAndIgnoresOpenToday() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = millis(day.plusDays(2), 12 * 60, zone)
+        val d = Data().save(med, now, zone).backfill(med.id, now, zone)
+        assertEquals(2, d.streak(now, zone)) // two full days; tonight's dose is still open
+        val broken = d.mark(listOf(Key(med.id, day.plusDays(1), 8 * 60)), Status.SKIPPED, now)
+        assertEquals(0, broken.streak(now, zone))
+        assertEquals(50, percent(listOf(Status.TAKEN, Status.MISSED, null)))
+    }
+
+    @Test fun onceRunsOnOneDayAndCustomCategorySurvivesBackup() {
+        val r = med.copy(kind = Kind.TASK, repeat = Repeat.ONCE, end = null, custom = "Study", tint = 2)
+        assertEquals(listOf(true, false), listOf(r.runsOn(day), r.runsOn(day.plusDays(1))))
+        assertEquals(true, r.ended(day.plusDays(1)))
+        assertEquals("Study", r.label)
+        val d = Data(reminders = listOf(r))
+        assertEquals(d, parseData(d.toJson()))
+    }
 }

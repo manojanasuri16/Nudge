@@ -1,11 +1,12 @@
-Nudge reminds you to take your medicine and supplements, do your workout and keep your habits. Everything stays on your phone.
+Nudge reminds you about tasks, habits, medicine, supplements and workouts. Everything stays on your phone.
 
-- Your next dose is shown big on the first screen. Tap it when done.
-- Take, snooze 15 minutes or skip straight from the notification.
-- Daily, chosen weekdays or every few days. Short courses with an end date.
-- Pill stock count and a weekly history.
-- Fingerprint or PIN lock, and an option to hide names in notifications.
-- Back up to a file and restore from it (the file is not encrypted).
+- Your next reminder is shown big on the first screen, with Taken, Snooze and Skip.
+- One-time tasks, daily, chosen weekdays or every few days. Courses by number of days or end date.
+- Your own categories with a name and colour.
+- Optional alarm sound for the reminders you must not miss.
+- Add a course you already started, with the earlier doses logged.
+- Month calendar with streaks, plus pill stock and refills.
+- Fingerprint or PIN lock, hidden names in notifications, backup to a file (not encrypted).
 
 No account, no ads, no internet permission. Android 8.0 or newer.
 

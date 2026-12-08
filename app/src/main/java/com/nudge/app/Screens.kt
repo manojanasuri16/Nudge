@@ -1,9 +1,21 @@
 package com.nudge.app
 
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +26,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +41,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -54,6 +68,7 @@ private fun Occurrence.sub() = listOf(time(key.minute), reminder.detail).filter 
 fun Reminder.schedule(): String {
     val days = when (repeat) {
         Repeat.DAILY -> "Every day"
+        Repeat.ONCE -> "Once, ${date(start)}"
         Repeat.EVERY_N_DAYS -> "Every $everyDays days"
         Repeat.WEEKDAYS -> java.time.DayOfWeek.entries.filter { weekdays and (1 shl (it.value - 1)) != 0 }
             .joinToString(", ") { it.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }
@@ -64,7 +79,7 @@ fun Reminder.schedule(): String {
 
 /** Current time, refreshed while the screen is visible. */
 @Composable
-private fun rememberNow(): Long {
+internal fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) {
@@ -147,22 +162,30 @@ fun NudgeApp(activity: MainActivity) {
             val tabbed = screen in listOf("today", "all", "history")
             // the tab row already sits above the system bar
             Box(Modifier.weight(1f).then(if (tabbed) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+                AnimatedContent(
+                    screen,
+                    transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 14 }) togetherWith fadeOut(tween(120)) },
+                    label = "screen",
+                ) { shown ->
+                    val shownId = shown.substringAfter(':', "0").toLong()
                 when {
-                    screen == "all" -> AllScreen(data, go)
-                    screen == "history" -> HistoryScreen(data, ::change)
-                    screen == "settings" -> SettingsScreen(activity, go)
-                    screen.startsWith("detail") -> data.reminders.find { it.id == id }?.let { DetailScreen(activity, data, it, go) } ?: AllScreen(data, go)
-                    screen.startsWith("edit") -> EditScreen(activity, data.reminders.find { it.id == id }, go)
+                    shown == "all" -> AllScreen(data, go)
+                    shown == "history" -> HistoryScreen(data, ::change)
+                    shown == "settings" -> SettingsScreen(activity, go)
+                    shown.startsWith("detail") -> data.reminders.find { it.id == shownId }?.let { DetailScreen(activity, data, it, go) } ?: AllScreen(data, go)
+                    shown.startsWith("edit") -> EditScreen(activity, data.reminders.find { it.id == shownId }, go)
                     else -> TodayScreen(data, go, ::change)
+                }
                 }
             }
             if (tabbed) {
                 Row(Modifier.navigationBarsPadding().padding(16.dp, 6.dp, 16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("today" to "Today", "all" to "Reminders", "history" to "History").forEach { (key, label) ->
+                        val fill by animateColorAsState(if (screen == key) Ink else Ink.copy(alpha = 0f), label = "tab")
+                        val text by animateColorAsState(if (screen == key) Color.White else Ink, label = "tabText")
                         Surface(
                             selected = screen == key, onClick = { screen = key }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(24.dp), color = if (screen == key) Ink else Color.Transparent,
-                            contentColor = if (screen == key) Color.White else Ink,
+                            shape = RoundedCornerShape(24.dp), color = fill, contentColor = text,
                         ) { Box(Modifier.padding(12.dp), Alignment.Center) { T(label, 15, FontWeight.Bold) } }
                     }
                 }
@@ -191,9 +214,12 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
     val missed = items.filter { data.status(it, now) == Status.MISSED }
     val done = items.filter { data.status(it, now).let { s -> s == Status.TAKEN || s == Status.SKIPPED } }
     val next = open.firstOrNull()
-    var showDone by rememberSaveable { mutableStateOf(false) }
+    val streak = remember(data, now) { data.streak(now, zone) }
+    val canSnooze = next != null && next.due <= now && (data.snoozes[next.key] ?: 0) <= now
 
-    fun mark(o: Occurrence, status: Status?) {
+    fun mark(o: Occurrence, asked: Status?) {
+        // a dose from before the reminder was entered must stay visible when un-ticked
+        val status = if (asked == null && o.due < o.reminder.since) Status.MISSED else asked
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         val message = when (status) { Status.TAKEN -> "${o.reminder.name} done"; Status.SKIPPED -> "Skipped"; else -> "Marked not done" }
         change(message) { it.mark(listOf(o.key), status, System.currentTimeMillis()) }
@@ -201,7 +227,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
 
     Page(
         today.format(DateTimeFormatter.ofPattern("EEEE")),
-        if (items.isEmpty()) date(today) else "${done.count { data.log[it.key]?.status == Status.TAKEN }} of ${items.size} done",
+        if (items.isEmpty()) date(today) else "${done.count { data.log[it.key]?.status == Status.TAKEN }} of ${items.size} done" + (if (streak > 0) " · $streak day streak" else ""),
         action = { Choice("Settings", false) { go("settings") } },
         bottom = { AddBar(go) },
     ) {
@@ -210,24 +236,33 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             }
         }
-        if (next != null) NextPill(next, now, data.snoozes[next.key]?.let(::snoozedTo)) { mark(next, Status.TAKEN) }
-        else {
+        if (data.reminders.isNotEmpty()) WeekStrip(data, now, today) { go("history") }
+        if (next != null) {
+            AnimatedContent(
+                next,
+                transitionSpec = {
+                    (slideInHorizontally(spring(0.75f, 300f)) { it } + fadeIn()) togetherWith (slideOutHorizontally { -it } + fadeOut())
+                },
+                contentKey = { it.key }, label = "next",
+            ) { o -> NextPill(o, now, data.snoozes[o.key]?.let(::snoozedTo)) { mark(o, Status.TAKEN) } }
+        } else {
             Compartment(if (data.reminders.isEmpty()) "Nothing here yet" else "All clear", Mint) {
-                T(if (data.reminders.isEmpty()) "Add your first medicine, supplement, workout or habit." else "Nothing left for today.", modifier = Modifier.padding(horizontal = 8.dp))
+                T(if (data.reminders.isEmpty()) "Add your first task, habit, medicine or workout." else "Nothing left for today.", modifier = Modifier.padding(horizontal = 8.dp))
+            }
+        }
+        if (next != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Big(if (next.reminder.kind.isPill) "Taken" else "Done", Modifier.weight(1f)) { mark(next, Status.TAKEN) }
+                Big("Snooze", Modifier.weight(1f), solid = false, enabled = canSnooze) {
+                    change("Snoozed ${data.snoozeMinutes} minutes") { it.snooze(listOf(next.key), System.currentTimeMillis()) }
+                }
+                Big("Skip", Modifier.weight(1f), solid = false) { mark(next, Status.SKIPPED) }
             }
         }
         if (alsoDue.size > 1) {
             Big("Take all ${alsoDue.size} due now", Modifier.fillMaxWidth()) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 change("${alsoDue.size} marked done") { it.mark(alsoDue.map { o -> o.key }, Status.TAKEN, System.currentTimeMillis()) }
-            }
-        }
-        if (next != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Big("Snooze 15m", Modifier.weight(1f), solid = false, enabled = next.due <= now && (data.snoozes[next.key] ?: 0) <= now) {
-                    change("Snoozed 15 minutes") { it.snooze(listOf(next.key), System.currentTimeMillis()) }
-                }
-                Big("Skip", Modifier.weight(1f), solid = false) { mark(next, Status.SKIPPED) }
             }
         }
         if (missed.isNotEmpty()) {
@@ -242,19 +277,43 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
         }
         val rest = if (alsoDue.isEmpty()) upcoming.drop(1) else upcoming
         if (rest.isNotEmpty()) {
-            Compartment("Later", Lilac, "${rest.size}") {
-                rest.forEach { Pill(it.reminder.name, data.snoozes[it.key]?.let(::snoozedTo) ?: it.sub(), "tap") { mark(it, Status.TAKEN) } }
+            Compartment(if (rest.all { it.key.minute >= 17 * 60 }) "This evening" else "Later", Lilac, "${rest.size}") {
+                rest.forEach { o ->
+                    val course = o.reminder.courseDay(today)?.let { (day, total) -> "day $day of $total" }
+                    val sub = data.snoozes[o.key]?.let(::snoozedTo) ?: listOfNotNull(o.sub(), course).joinToString(" · ")
+                    Pill(o.reminder.name, sub, "tap") { mark(o, Status.TAKEN) }
+                }
             }
         }
         if (done.isNotEmpty()) {
-            if (showDone) {
-                Compartment("Done and skipped", Mint, "tap to undo") {
-                    done.forEach { Pill(it.reminder.name, it.sub(), if (data.log[it.key]?.status == Status.TAKEN) "taken" else "skipped", open = false) { mark(it, null) } }
+            Compartment("Done", Color.White, "tap to undo") {
+                done.forEach { o ->
+                    val entry = data.log[o.key]
+                    val at = entry?.at?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime().format(clock) }
+                    val taken = entry?.status == Status.TAKEN
+                    Pill(o.reminder.name, if (taken && at != null) "taken $at" else o.sub(), if (taken) "done" else "skipped", open = false) { mark(o, null) }
                 }
-            } else {
-                val summary = done.groupBy { data.log[it.key]?.status == Status.TAKEN }.entries.sortedByDescending { it.key }
-                    .joinToString(" · ") { (taken, list) -> (if (taken) "Done: " else "Skipped: ") + list.joinToString(", ") { it.reminder.name } }
-                Choice(summary, false, Modifier.fillMaxWidth()) { showDone = true }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekStrip(data: Data, now: Long, today: LocalDate, onClick: () -> Unit) {
+    val days = remember(data, now) { (6L downTo 0L).map { today.minusDays(it) }.map { it to data.statuses(it, now, zone) } }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        days.forEach { (d, states) ->
+            val full = states.isNotEmpty() && states.all { it == Status.TAKEN }
+            val shape = RoundedCornerShape(18.dp)
+            Column(
+                Modifier.weight(1f).clip(shape).background(if (d == today) Sun else if (full) Ink else Color.White)
+                    .outline(dashed = Status.MISSED in states && d != today, radius = 18)
+                    .clickable(onClickLabel = "Open history", onClick = onClick).padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val ink = if (full && d != today) Color.White else Ink
+                T(d.dayOfWeek.name.take(1), 11, color = ink)
+                T("${d.dayOfMonth}", 15, FontWeight.ExtraBold, color = ink)
             }
         }
     }
@@ -272,70 +331,124 @@ private fun NextPill(o: Occurrence, now: Long, snoozed: String?, onTaken: () -> 
                 .clickable(source, ripple(), onClickLabel = "Mark done", onClick = onTaken),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.fillMaxWidth().background(o.reminder.kind.color()).padding(top = 40.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                T(snoozed ?: if (o.due <= now) "Now" else "Next", 16)
+            Column(Modifier.fillMaxWidth().background(o.reminder.color()).padding(top = 40.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val wait = (o.due - now + 59_999) / 60_000
+                T(snoozed ?: if (o.due <= now) "Now" else "Next · in " + (if (wait < 60) "$wait min" else "${wait / 60} h ${wait % 60} min"), 16)
                 T(time(o.key.minute), 48, FontWeight.ExtraBold)
             }
             Box(Modifier.fillMaxWidth().height(2.dp).background(Ink))
             Column(Modifier.padding(24.dp, 20.dp, 24.dp, 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(o.reminder.name, textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
                 if (o.reminder.detail.isNotBlank()) T(o.reminder.detail, 15)
-                T("Tap when done", 13)
             }
         }
         Box(Modifier.matchParentSize().outline(radius = 130))
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AllScreen(data: Data, go: (String) -> Unit) {
     val today = LocalDate.now()
-    Page("Reminders", "Medicine, supplements, workouts and habits", bottom = { AddBar(go) }) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    val active = data.reminders.count { !it.paused && !it.ended(today) }
+    Page("Reminders", "$active active", bottom = { AddBar(go) }) {
+        if (data.reminders.isNotEmpty()) {
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search reminders") },
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("All", category == null) { category = null }
+                data.reminders.sortedWith(compareBy({ it.custom.isNotBlank() }, { it.kind })).map { it.label }.distinct()
+                    .forEach { c -> Choice(c, category == c) { category = c } }
+            }
+        }
         // Day start to day end, by each reminder's first time.
-        val sorted = data.reminders.sortedBy { it.times.minOrNull() ?: 0 }
+        val sorted = data.reminders
+            .filter { (category == null || it.label == category) && it.name.contains(query.trim(), ignoreCase = true) }
+            .sortedBy { it.times.minOrNull() ?: 0 }
         listOf(Triple("Morning", 0, Sun), Triple("Afternoon", 12 * 60, Coral), Triple("Evening", 17 * 60, Lilac)).forEach { (label, from, color) ->
             val to = when (from) { 0 -> 12 * 60; 12 * 60 -> 17 * 60; else -> 24 * 60 }
             val list = sorted.filter { (it.times.minOrNull() ?: 0) in from until to }
             if (list.isNotEmpty()) {
-                Compartment(label, color) {
+                Compartment(label, color, "${list.size}") {
                     list.forEach { r ->
-                        val ended = r.end != null && r.end < today
+                        val ended = r.ended(today)
+                        val nextDay = if (r.repeat == Repeat.DAILY || ended) null else
+                            (0L..366L).map { today.plusDays(it) }.firstOrNull { r.runsOn(it) }
                         val end = when {
                             ended -> "ended"
                             r.paused -> "paused"
-                            r.end != null -> "till ${date(r.end)}"
+                            r.stock != null && r.stock <= 5 -> "low: ${r.stock}"
+                            r.stock != null -> "${r.stock} left"
+                            nextDay == today -> "today"
+                            nextDay != null -> "next ${date(nextDay)}"
                             else -> ""
                         }
-                        Pill(r.name, "${r.kind.label} · ${r.schedule()}", end, open = !ended && !r.paused) { go("detail:${r.id}") }
+                        val sub = listOfNotNull(
+                            r.label, r.schedule(),
+                            r.courseDay(today)?.takeIf { !ended }?.let { (day, total) -> "day $day of $total" },
+                            if (r.alarm) "alarm" else null,
+                        ).joinToString(" · ")
+                        Pill(r.name, sub, end, open = !ended && !r.paused) { go("detail:${r.id}") }
                     }
                 }
             }
         }
-        if (data.reminders.isEmpty()) T("No reminders yet.")
+        if (data.reminders.isEmpty()) T("No reminders yet.") else if (sorted.isEmpty()) T("Nothing matches.")
     }
 }
 
 @Composable
 private fun DetailScreen(activity: MainActivity, data: Data, r: Reminder, go: (String) -> Unit) {
     var confirm by remember { mutableStateOf(false) }
+    var refill by remember { mutableStateOf<String?>(null) }
+    val today = LocalDate.now()
+    val now = rememberNow()
+    val course = r.courseDay(today)
+    val done = percent(data.log.filterKeys { it.id == r.id }.values.map { it.status })
     val taken = data.log.count { it.key.id == r.id && it.value.status == Status.TAKEN }
     val total = r.end?.let { end ->
         generateSequence(r.start) { it.plusDays(1) }.takeWhile { it <= end }.count { r.runsOn(it) } * r.times.size
     }
-    Page(r.name, r.detail.ifBlank { r.kind.label }, back = { go("all") }) {
-        Compartment(if (total != null) "Course" else "So far", r.kind.color(), if (total != null) "$taken of $total done" else "$taken done") {
-            if (total != null && total in 1..56) {
-                (0 until total).chunked(7).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { i -> Box(Modifier.weight(1f).aspectRatio(1f).background(if (i < taken) Ink else Color.White, CircleShape).outline()) }
-                        repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
+    Page(r.name, r.detail.ifBlank { r.label }, back = { go("all") }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (course != null) Stat("${course.first}/${course.second}", "days", Sun, Modifier.weight(1f))
+            else Stat("${data.streak(now, zone, r.id)}", "in a row", Sun, Modifier.weight(1f))
+            Stat(done?.let { "$it%" } ?: "–", "done", Coral, Modifier.weight(1f))
+            Stat(r.stock?.toString() ?: "$taken", if (r.stock != null) "pills left" else "doses taken", Mint, Modifier.weight(1f))
+        }
+        if (course != null && total != null) {
+            Compartment("Course", Color.White, "${course.second - course.first} days left") {
+                var grown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { grown = true }
+                val progress by animateFloatAsState(if (grown) course.first / course.second.toFloat() else 0f, tween(700), label = "course")
+                LinearProgressIndicator(
+                    { progress }, Modifier.fillMaxWidth().height(14.dp),
+                    color = Ink, trackColor = Paper, gapSize = 0.dp, drawStopIndicator = {},
+                )
+                T("${date(r.start)} to ${date(r.end!!)} · $taken of $total doses", 13)
+                if (total in 1..56) {
+                    (0 until total).chunked(7).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { i -> Box(Modifier.weight(1f).aspectRatio(1f).background(if (i < taken) Ink else Color.White, CircleShape).outline()) }
+                            repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
         }
         Compartment("Schedule", Mint) {
-            Pill(r.schedule(), "From ${date(r.start)}" + (r.end?.let { " to ${date(it)}" } ?: ", no end"), "edit") { go("edit:${r.id}") }
-            if (r.stock != null) Pill("${r.stock} left", if (r.stock <= 5) "Time to refill" else "In stock", "edit") { go("edit:${r.id}") }
+            val how = if (r.alarm) "Alarm sound" else "Notification"
+            Pill(r.schedule(), "$how · from ${date(r.start)}" + (r.end?.let { "" } ?: ", no end"), "edit") { go("edit:${r.id}") }
+        }
+        if (r.stock != null) {
+            Compartment("Stock", Lilac) {
+                Pill("${r.stock} left", if (r.stock <= 5) "Time to refill" else "In stock", "+ refill") { refill = "" }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Big(if (r.paused) "Resume" else "Pause", Modifier.weight(1f), solid = false) {
@@ -345,6 +458,27 @@ private fun DetailScreen(activity: MainActivity, data: Data, r: Reminder, go: (S
         }
         TextButton({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { T("Delete reminder", 15, FontWeight.Bold, color = Danger) }
     }
+    refill?.let { text ->
+        AlertDialog(
+            onDismissRequest = { refill = null },
+            title = { Text("How many did you add?") },
+            text = {
+                OutlinedTextField(
+                    text, { refill = it.filter(Char::isDigit).take(4) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    val added = text.toIntOrNull() ?: 0
+                    refill = null
+                    // not save(): a refill must not reset when the reminder counts misses from
+                    Store.update(activity) { d -> d.copy(reminders = d.reminders.map { if (it.id == r.id) it.copy(stock = (it.stock ?: 0) + added) else it }) }
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton({ refill = null }) { Text("Cancel") } },
+        )
+    }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
@@ -353,73 +487,6 @@ private fun DetailScreen(activity: MainActivity, data: Data, r: Reminder, go: (S
             confirmButton = { TextButton({ confirm = false; go("all"); Store.update(activity) { it.delete(r.id) } }) { Text("Delete") } },
             dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
         )
-    }
-}
-
-/** The weekly pill box: one compartment per reminder, one slot per day. */
-@Composable
-private fun HistoryScreen(data: Data, change: (String, (Data) -> Data) -> Unit) {
-    val now = rememberNow()
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val days = (6L downTo 0L).map { today.minusDays(it) }
-    val week = days.associateWith { data.visible(it, zone) }
-    var picked by rememberSaveable { mutableStateOf(6) }
-    val past = week.values.flatten().mapNotNull { data.status(it, now) }
-    val sub = if (past.isEmpty()) "Nothing to show yet" else "${past.count { it == Status.TAKEN } * 100 / past.size}% done in the last 7 days"
-
-    Page("History", sub) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            days.forEachIndexed { i, d ->
-                Surface(
-                    selected = picked == i, onClick = { picked = i }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(24.dp), color = if (picked == i) Ink else Color.Transparent,
-                    contentColor = if (picked == i) Color.White else Ink,
-                ) {
-                    Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        T(d.dayOfWeek.name.take(2).lowercase().replaceFirstChar(Char::uppercase), 12)
-                        T("${d.dayOfMonth}", 16, FontWeight.ExtraBold)
-                    }
-                }
-            }
-        }
-        data.reminders.forEach { r ->
-            val states = days.map { d -> week.getValue(d).filter { it.reminder.id == r.id }.map { data.status(it, now) } }
-            if (states.any { it.isNotEmpty() }) {
-                Compartment(r.name, r.kind.color()) {
-                    val summary = "${states.sumOf { s -> s.count { it == Status.TAKEN } }} done, ${states.sumOf { s -> s.count { it == Status.MISSED } }} missed"
-                    Row(Modifier.semantics { contentDescription = summary }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        states.forEach { Slot(it, Modifier.weight(1f)) }
-                    }
-                }
-            }
-        }
-        T("Dark: done. Dashed: missed. Line: skipped. Faded: still to come.", 13)
-        val day = week.getValue(days[picked])
-        if (day.isNotEmpty()) {
-            Compartment(days[picked].format(DateTimeFormatter.ofPattern("EEEE d")), Mint) {
-                day.forEach { o ->
-                    val s = data.status(o, now)
-                    val end = when (s) { Status.TAKEN -> "done"; Status.SKIPPED -> "skipped"; Status.MISSED -> "log late"; null -> "tap" }
-                    Pill(o.reminder.name, o.sub(), end, open = s == null || s == Status.MISSED) {
-                        val next = if (s == Status.TAKEN || s == Status.SKIPPED) null else Status.TAKEN
-                        change(if (next == null) "Marked not done" else "Logged") { it.mark(listOf(o.key), next, System.currentTimeMillis()) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Slot(states: List<Status?>, modifier: Modifier) {
-    val shape = RoundedCornerShape(19.dp)
-    val m = modifier.height(38.dp)
-    when {
-        states.isEmpty() -> Spacer(m)
-        Status.MISSED in states -> Box(m.background(Color.White, shape).outline(dashed = true))
-        states.all { it == Status.TAKEN } -> Box(m.background(Ink, shape))
-        null in states -> Box(m.background(Color.White.copy(alpha = 0.6f), shape))
-        else -> Box(m.background(Color.White, shape).outline(), Alignment.Center) { T("–", 16, FontWeight.ExtraBold) }
     }
 }
 
@@ -435,13 +502,44 @@ private fun SettingsScreen(activity: MainActivity, go: (String) -> Unit) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             message = runCatching { activity.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Store.data.toJson().toByteArray()) } }
+                .onSuccess { Store.update(activity) { d -> d.copy(lastBackup = System.currentTimeMillis()) } }
                 .fold({ "Backup saved." }, { "Could not save the backup." })
         }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { restore = it }
     fun open(intent: Intent) = runCatching { activity.startActivity(intent) }.onFailure { message = "Not available on this phone." }
 
-    Page("Settings", "Privacy and backup", back = { go("today") }) {
+    Page("Settings", "Alerts, privacy and data", back = { go("today") }) {
+        rememberNow() // re-reads the checks below after a trip to the phone's settings
+        val notify = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+        val exact = Alarms.canBeExact(activity)
+        val battery = activity.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(activity.packageName)
+        val appPage = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+        Compartment("Alerts health", Coral, if (notify && exact && battery) "all good" else "check below") {
+            Pill("Notifications", if (notify) "Allowed" else "Off: reminders cannot reach you", if (notify) "✓" else "fix", open = !notify) {
+                open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
+            }
+            Pill("Exact alarms", if (exact) "Allowed" else "Off: alerts can be late", if (exact) "✓" else "fix", open = !exact) {
+                if (Build.VERSION.SDK_INT >= 31) open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${activity.packageName}")))
+            }
+            Pill("Battery", if (battery) "Unrestricted" else "May delay alerts. Set to unrestricted", if (battery) "✓" else "fix", open = !battery) { open(appPage) }
+            Pill("Test notification", "Check that alerts arrive", "send") {
+                if (Build.VERSION.SDK_INT >= 33 && !notify) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else Alarms.test(activity)
+            }
+        }
+        Compartment("Sounds", Sun) {
+            Pill("Alarm tone", "For reminders set to alarm sound", "change") {
+                open(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, Alarms.alarmChannel(activity)),
+                )
+            }
+            Pill("Snooze length", "${data.snoozeMinutes} minutes", "change") {
+                val steps = listOf(5, 10, 15, 30, 60)
+                Store.update(activity) { it.copy(snoozeMinutes = steps.firstOrNull { n -> n > it.snoozeMinutes } ?: steps.first()) }
+            }
+        }
         Compartment("Privacy", Lilac) {
             Pill("Fingerprint lock", "Asks when you open Nudge", if (data.lock) "on" else "off") {
                 if (!activity.canLock()) message = "Set up a screen lock or fingerprint on your phone first."
@@ -454,22 +552,9 @@ private fun SettingsScreen(activity: MainActivity, go: (String) -> Unit) {
                 Store.update(activity) { it.copy(hideNames = !it.hideNames) }
             }
         }
-        Compartment("Alerts", Sun) {
-            Pill("Test notification", "Check that alerts arrive", "send") {
-                if (Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(activity).areNotificationsEnabled()) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                else Alarms.test(activity)
-            }
-            if (!Alarms.canBeExact(activity) && Build.VERSION.SDK_INT >= 31) {
-                Pill("Allow exact alarms", "Without this, alerts can be late", "fix") {
-                    open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${activity.packageName}")))
-                }
-            }
-            Pill("Battery settings", "Set Nudge to unrestricted if alerts are late", "open") {
-                open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
-            }
-        }
         Compartment("Your data", Mint) {
-            Pill("Back up to a file", "The file is not encrypted", "save") { save.launch("nudge-backup-${LocalDate.now()}.json") }
+            val last = if (data.lastBackup == 0L) "never" else date(dayOf(data.lastBackup, zone))
+            Pill("Back up to a file", "Last: $last. Not encrypted", "save") { save.launch("nudge-backup-${LocalDate.now()}.json") }
             Pill("Restore", "From a backup file", "open") { pick.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
         }
     }

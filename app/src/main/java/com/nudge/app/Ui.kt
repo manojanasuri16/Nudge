@@ -1,5 +1,7 @@
 package com.nudge.app
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -39,7 +41,9 @@ val Lilac = Color(0xFFB9B4F0)
 val Coral = Color(0xFFFFB4A2)
 val Danger = Color(0xFF9B1C3A)
 
-fun Kind.color() = when (this) { Kind.MEDICINE -> Sun; Kind.SUPPLEMENT -> Coral; Kind.WORKOUT -> Lilac; Kind.HABIT -> Mint }
+val Tints = listOf(Color(0xFFF5B5D4), Color(0xFFD5E88F), Color(0xFFFFCB9A), Color(0xFFA9D4F5), Mint, Lilac)
+fun Reminder.color() = if (custom.isBlank()) kind.color() else Tints[tint.mod(Tints.size)]
+fun Kind.color() = when (this) { Kind.TASK -> Color(0xFFA9D4F5); Kind.MEDICINE -> Sun; Kind.SUPPLEMENT -> Coral; Kind.WORKOUT -> Lilac; Kind.HABIT -> Mint }
 
 @OptIn(ExperimentalTextApi::class)
 private val Bricolage = FontFamily(
@@ -120,7 +124,7 @@ fun Modifier.outline(dashed: Boolean = false, radius: Int = 40) = drawBehind {
 @Composable
 fun Compartment(label: String, color: Color, note: String = "", content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(color, RoundedCornerShape(28.dp)).padding(14.dp, 12.dp, 14.dp, 14.dp),
+        Modifier.fillMaxWidth().background(color, RoundedCornerShape(28.dp)).animateContentSize().padding(14.dp, 12.dp, 14.dp, 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -148,7 +152,8 @@ fun Big(text: String, modifier: Modifier = Modifier, solid: Boolean = true, enab
 fun Choice(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         selected = on, onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp),
-        color = if (on) Ink else Color.White, contentColor = if (on) Color.White else Ink, border = BorderStroke(2.dp, Ink),
+        color = animateColorAsState(if (on) Ink else Color.White, label = "choice").value,
+        contentColor = animateColorAsState(if (on) Color.White else Ink, label = "choiceText").value, border = BorderStroke(2.dp, Ink),
     ) {
         Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Alignment.Center) { T(text, 15, FontWeight.Bold) }
     }

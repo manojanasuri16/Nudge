@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import java.time.ZoneId
 
@@ -17,6 +19,7 @@ import java.time.ZoneId
  */
 object Alarms {
     private const val CHANNEL = "reminders"
+    private const val RINGING = "alarm"
     private const val KEYS = "keys"
 
     private fun prefs(c: Context) = c.getSharedPreferences("alarms", Context.MODE_PRIVATE)
@@ -61,10 +64,20 @@ object Alarms {
 
     private fun open(c: Context) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), FLAGS)
 
-    private fun builder(c: Context): Notification.Builder {
-        manager(c).createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
-        return Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_pill).setColor(0xFF17324D.toInt())
-            .setContentIntent(open(c)).setAutoCancel(true).setCategory(Notification.CATEGORY_REMINDER)
+    private fun builder(c: Context, ring: Boolean = false): Notification.Builder {
+        val channel = NotificationChannel(if (ring) RINGING else CHANNEL, if (ring) "Alarm reminders" else "Reminders", NotificationManager.IMPORTANCE_HIGH)
+        if (ring) {
+            channel.setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
+            )
+            channel.enableVibration(true)
+            channel.vibrationPattern = longArrayOf(0, 600, 400)
+        }
+        manager(c).createNotificationChannel(channel)
+        return Notification.Builder(c, channel.id).setSmallIcon(R.drawable.ic_pill).setColor(0xFF17324D.toInt())
+            .setContentIntent(open(c)).setAutoCancel(true)
+            .setCategory(if (ring) Notification.CATEGORY_ALARM else Notification.CATEGORY_REMINDER)
     }
 
     private fun post(c: Context, id: Int, group: List<Occurrence>) {
@@ -82,12 +95,17 @@ object Alarms {
             ),
         ).build()
         val done = if (group.all { it.reminder.kind.isPill }) "Taken" else "Done"
-        val b = builder(c).setContentTitle(title).setContentText(text)
-            .addAction(action(done, "taken")).addAction(action("Snooze 15m", "snooze")).addAction(action("Skip", "skip"))
+        val ring = group.any { it.reminder.alarm }
+        val b = builder(c, ring).setContentTitle(title).setContentText(text)
+            .addAction(action(done, "taken")).addAction(action("Snooze ${Store.data.snoozeMinutes}m", "snooze")).addAction(action("Skip", "skip"))
         if (!hide) b.setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
         b.addExtras(android.os.Bundle().apply { putStringArray(KEYS, keys) })
-        manager(c).notify(id, b.build())
+        // insistent: the sound repeats until the notification is answered or the shade is opened
+        manager(c).notify(id, b.build().apply { if (ring) flags = flags or Notification.FLAG_INSISTENT })
     }
+
+    /** The alarm tone belongs to the system's channel settings; the channel must exist before they can be opened. */
+    fun alarmChannel(c: Context): String { builder(c, ring = true); return RINGING }
 
     fun test(c: Context) = manager(c).notify(1, builder(c).setContentTitle("Test notification").setContentText("Alerts are working.").build())
 

@@ -10,11 +10,13 @@ fun Data.toJson(): String = JSONObject()
     .put("version", 1)
     .put("lock", lock)
     .put("hideNames", hideNames)
+    .put("snoozeMinutes", snoozeMinutes)
+    .put("lastBackup", lastBackup)
     .put("reminders", JSONArray(reminders.map { r ->
         JSONObject().put("id", r.id).put("kind", r.kind.name).put("name", r.name).put("detail", r.detail)
             .put("times", JSONArray(r.times)).put("repeat", r.repeat.name).put("weekdays", r.weekdays)
             .put("everyDays", r.everyDays).put("start", r.start.toString()).put("end", r.end?.toString())
-            .put("paused", r.paused).put("stock", r.stock).put("since", r.since)
+            .put("paused", r.paused).put("stock", r.stock).put("since", r.since).put("alarm", r.alarm).put("custom", r.custom).put("tint", r.tint)
     }))
     .put("log", JSONArray(log.map { (k, e) -> JSONObject().put("k", k.toString()).put("s", e.status.name).put("at", e.at) }))
     .put("snoozes", JSONArray(snoozes.map { (k, t) -> JSONObject().put("k", k.toString()).put("at", t) }))
@@ -29,6 +31,8 @@ fun parseData(text: String): Data {
     return Data(
         lock = o.getBoolean("lock"),
         hideNames = o.getBoolean("hideNames"),
+        snoozeMinutes = o.optInt("snoozeMinutes", 15).coerceIn(1, 240),
+        lastBackup = o.optLong("lastBackup"),
         reminders = o.getJSONArray("reminders").objects().map { r ->
             val times = r.getJSONArray("times")
             Reminder(
@@ -39,7 +43,7 @@ fun parseData(text: String): Data {
                 everyDays = r.getInt("everyDays"), start = LocalDate.parse(r.getString("start")),
                 end = if (r.has("end")) LocalDate.parse(r.getString("end")) else null,
                 paused = r.getBoolean("paused"), stock = if (r.has("stock")) r.getInt("stock") else null,
-                since = r.getLong("since"),
+                since = r.getLong("since"), alarm = r.optBoolean("alarm"), custom = r.optString("custom"), tint = r.optInt("tint"),
             )
         },
         log = o.getJSONArray("log").objects().associate { Key.parse(it.getString("k")) to Entry(Status.valueOf(it.getString("s")), it.getLong("at")) },

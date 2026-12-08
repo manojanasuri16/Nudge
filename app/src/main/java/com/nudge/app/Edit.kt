@@ -1,5 +1,8 @@
 package com.nudge.app
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.font.FontWeight
 import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -43,7 +46,10 @@ private fun Field(label: String, value: String, number: Boolean = false, onChang
 @Composable
 fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
     val today = LocalDate.now()
-    var kind by rememberSaveable { mutableStateOf(old?.kind ?: Kind.MEDICINE) }
+    var kind by rememberSaveable { mutableStateOf(old?.kind ?: Kind.TASK) }
+    var custom by rememberSaveable { mutableStateOf(old?.custom ?: "") }
+    var tint by rememberSaveable { mutableIntStateOf(old?.tint ?: 0) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf(old?.name ?: "") }
     var detail by rememberSaveable { mutableStateOf(old?.detail ?: "") }
     // stored as text so it survives rotation and the lock screen
@@ -56,6 +62,8 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
     var endDay by rememberSaveable { mutableStateOf(old?.end?.toEpochDay()) }
     var stock by rememberSaveable { mutableStateOf(old?.stock?.toString() ?: "") }
     var hours by remember { mutableStateOf(false) }
+    var alarm by rememberSaveable { mutableStateOf(old?.alarm ?: false) }
+    var tookEarlier by rememberSaveable { mutableStateOf(false) }
     val start = LocalDate.ofEpochDay(startDay)
     val end = endDay?.let(LocalDate::ofEpochDay)
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -69,16 +77,21 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
 
     val every = everyDays.toIntOrNull()?.takeIf { it in 1..365 }
     val valid = name.isNotBlank() && times.isNotEmpty() && (end == null || end >= start) &&
+        (repeat != Repeat.ONCE || times.any { millis(start, it, ZoneId.systemDefault()) > System.currentTimeMillis() }) &&
         (repeat != Repeat.WEEKDAYS || weekdays != 0) && (repeat != Repeat.EVERY_N_DAYS || every != null)
 
     fun save() {
         val r = Reminder(
             id = old?.id ?: System.currentTimeMillis(), kind = kind, name = name.trim(), detail = detail.trim(),
             times = times.toList(), repeat = repeat, weekdays = weekdays, everyDays = every ?: 2,
-            start = start, end = end, paused = old?.paused ?: false,
+            start = start, end = if (repeat == Repeat.ONCE) null else end, alarm = alarm, custom = custom, tint = tint, paused = old?.paused ?: false,
             stock = if (kind.isPill) stock.toIntOrNull() else null,
         )
-        Store.update(activity) { it.save(r, System.currentTimeMillis(), ZoneId.systemDefault()) }
+        Store.update(activity) {
+            val now = System.currentTimeMillis()
+            val saved = it.save(r, now, ZoneId.systemDefault())
+            if (tookEarlier && start < today && repeat != Repeat.ONCE) saved.backfill(r.id, now, ZoneId.systemDefault()) else saved
+        }
         // Ask for notifications at the moment they first matter.
         if (Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(activity).areNotificationsEnabled()) {
             askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -90,13 +103,29 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
         back = { go(if (old == null) "today" else "detail:${old.id}") }, backLabel = "Cancel",
         bottom = { Big("Save", Modifier.fillMaxWidth().padding(16.dp, 8.dp), enabled = valid, onClick = ::save) },
     ) {
-        Kind.entries.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { k -> Choice(k.label, kind == k, Modifier.weight(1f)) { kind = k } }
-            }
+        // custom categories live on their reminders: one disappears with its last reminder
+        val own = (Store.data.reminders.filter { it.custom.isNotBlank() }.map { it.custom to it.tint } +
+            if (custom.isNotBlank()) listOf(custom to tint) else emptyList()).distinctBy { it.first }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Kind.entries.forEach { k -> Choice(k.label, custom.isBlank() && kind == k) { kind = k; custom = "" } }
+            own.forEach { (n, c) -> Choice(n, custom == n) { custom = n; tint = c; kind = Kind.TASK } }
+            Choice("+ New", false) { adding = true }
         }
         Field("Name", name) { name = it }
         Field(if (kind.isPill) "Dose, e.g. 1 tablet after food" else "Note (optional)", detail) { detail = it }
+
+        if (kind.isPill) {
+            val timings = listOf("After food", "Before food", "With milk", "Bedtime")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                timings.forEach { t ->
+                    val on = detail.endsWith(t, ignoreCase = true)
+                    Choice(t, on) {
+                        val base = timings.fold(detail) { text, x -> text.replace(x, "", ignoreCase = true) }.trim().trimEnd(',')
+                        detail = if (on) base else if (base.isEmpty()) t else "$base, ${t.lowercase()}"
+                    }
+                }
+            }
+        }
 
         Compartment("What time?", Sun) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,7 +144,10 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
 
         Compartment("Which days?", Lilac) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Once", repeat == Repeat.ONCE, Modifier.weight(1f)) { repeat = Repeat.ONCE }
                 Choice("Daily", repeat == Repeat.DAILY, Modifier.weight(1f)) { repeat = Repeat.DAILY }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Choice("Pick days", repeat == Repeat.WEEKDAYS, Modifier.weight(1f)) { repeat = Repeat.WEEKDAYS; if (weekdays == 127) weekdays = 0 }
                 Choice("Every N", repeat == Repeat.EVERY_N_DAYS, Modifier.weight(1f)) { repeat = Repeat.EVERY_N_DAYS }
             }
@@ -130,8 +162,18 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
             if (repeat == Repeat.EVERY_N_DAYS) Field("Repeat every how many days", everyDays, number = true) { everyDays = it }
         }
 
-        Compartment("For how long?", Mint) {
-            Pill("Starts ${if (start == today) "today" else date(start)}", end = "change") {
+        if (repeat == Repeat.ONCE) {
+            Compartment("Which date?", Mint) {
+                Pill(if (start == today) "Today" else date(start), end = "change") { pickDate(start) { startDay = it.toEpochDay() } }
+                if (times.isNotEmpty() && times.none { millis(start, it, ZoneId.systemDefault()) > System.currentTimeMillis() }) {
+                    T("That time has passed. Pick a later time or date.", 13)
+                }
+            }
+        } else Compartment("For how long?", Mint) {
+            Pill(
+                if (start == today) "Starts today" else "Started ${date(start)}",
+                if (start == today) "Already started? Pick the first day" else "", "change",
+            ) {
                 pickDate(start) { picked ->
                     // keep the course the same length when its start moves
                     endDay = end?.let { picked.toEpochDay() + ChronoUnit.DAYS.between(start, it) }
@@ -141,16 +183,76 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
             val length = end?.let { ChronoUnit.DAYS.between(start, it) + 1 }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Choice("No end", end == null) { endDay = null }
-                listOf(5L, 7L, 30L).forEach { n -> Choice("$n days", length == n) { endDay = startDay + n - 1 } }
-                Choice(if (end != null && length !in listOf(5L, 7L, 30L)) "Until ${date(end)}" else "End date", end != null && length !in listOf(5L, 7L, 30L)) {
+                listOf(5L, 7L, 15L, 30L).forEach { n -> Choice("$n days", length == n) { endDay = startDay + n - 1 } }
+                val custom = end != null && length !in listOf(5L, 7L, 15L, 30L)
+                Choice(if (custom) "Until ${date(end!!)}" else "End date", custom) {
                     pickDate(end ?: start) { endDay = it.toEpochDay() }
                 }
+            }
+            Field("Or type number of days", length?.takeIf { it > 0 }?.toString() ?: "", number = true) { text ->
+                val n = text.filter(Char::isDigit).take(4).toLongOrNull()?.takeIf { it > 0 }
+                endDay = n?.let { startDay + it - 1 }
             }
             if (end != null && end < start) T("The end date is before the start.", 13)
             else if (end != null) T("Last day: ${date(end)}", 13)
         }
 
+        if (start < today && repeat != Repeat.ONCE) {
+            Compartment("Doses before now", Coral) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Choice("I took them", tookEarlier, Modifier.weight(1f)) { tookEarlier = true }
+                    Choice("Don't log", !tookEarlier, Modifier.weight(1f)) { tookEarlier = false }
+                }
+            }
+        }
+
+        Compartment("How to remind?", Sun) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Notification", !alarm, Modifier.weight(1f)) { alarm = false }
+                Choice("Alarm sound", alarm, Modifier.weight(1f)) { alarm = true }
+            }
+        }
+
         if (kind.isPill) Field("Pills left (optional)", stock, number = true) { stock = it.filter(Char::isDigit).take(5) }
+
+        if (times.isNotEmpty()) {
+            val plan = Reminder(0, kind, name, times = times.toList(), repeat = repeat, weekdays = weekdays, everyDays = every ?: 2, start = start)
+            val length = end?.takeIf { repeat != Repeat.ONCE }?.let { " for ${ChronoUnit.DAYS.between(start, it) + 1} days" } ?: ""
+            T(plan.schedule() + length + if (alarm) ", with alarm" else "", 15, FontWeight.Bold, Modifier.padding(8.dp))
+        }
+    }
+
+    if (adding) {
+        var title by rememberSaveable { mutableStateOf("") }
+        var colour by rememberSaveable { mutableIntStateOf(0) }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("New category") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field("Name, e.g. Study", title) { title = it.take(20) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Tints.forEachIndexed { i, c ->
+                            Surface(
+                                selected = colour == i, onClick = { colour = i }, shape = CircleShape, color = c,
+                                border = BorderStroke(if (colour == i) 4.dp else 1.dp, Ink),
+                                modifier = Modifier.size(48.dp).semantics { contentDescription = "Colour ${i + 1}" },
+                            ) {}
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    val typed = title.trim()
+                    // typing a built-in name just selects it
+                    val builtIn = Kind.entries.find { it.label.equals(typed, ignoreCase = true) }
+                    if (builtIn != null) { kind = builtIn; custom = "" } else { custom = typed; tint = colour; kind = Kind.TASK }
+                    adding = false
+                }, enabled = title.isNotBlank()) { Text("Add") }
+            },
+            dismissButton = { TextButton({ adding = false }) { Text("Cancel") } },
+        )
     }
 
     if (hours) {

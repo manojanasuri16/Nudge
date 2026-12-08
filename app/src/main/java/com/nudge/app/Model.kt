@@ -7,10 +7,10 @@ import java.time.temporal.ChronoUnit
 
 /* Pure Kotlin: no Android types, covered by ModelTest. Times are epoch millis. */
 
-enum class Kind(val label: String) { MEDICINE("Medicine"), SUPPLEMENT("Supplement"), WORKOUT("Workout"), HABIT("Habit");
+enum class Kind(val label: String) { TASK("Task"), HABIT("Habit"), SUPPLEMENT("Supplement"), MEDICINE("Medicine"), WORKOUT("Workout");
     val isPill get() = this == MEDICINE || this == SUPPLEMENT
 }
-enum class Repeat { DAILY, WEEKDAYS, EVERY_N_DAYS }
+enum class Repeat { DAILY, WEEKDAYS, EVERY_N_DAYS, ONCE }
 enum class Status { TAKEN, SKIPPED, MISSED }
 
 data class Reminder(
@@ -27,7 +27,15 @@ data class Reminder(
     val paused: Boolean = false,
     val stock: Int? = null,
     val since: Long = 0,           // occurrences before this are never reported as missed
+    val alarm: Boolean = false,    // ring like an alarm instead of a single notification sound
+    val custom: String = "",       // user's own category name; such reminders are of kind TASK
+    val tint: Int = 0,             // colour of the custom category
 )
+
+val Reminder.label get() = custom.ifBlank { kind.label }
+
+/** True once nothing more will ever be scheduled. */
+fun Reminder.ended(today: LocalDate) = if (repeat == Repeat.ONCE) start < today else end != null && end < today
 
 data class Key(val id: Long, val date: LocalDate, val minute: Int) {
     override fun toString() = "$id|$date|$minute"
@@ -44,12 +52,13 @@ data class Data(
     val snoozes: Map<Key, Long> = emptyMap(),
     val lock: Boolean = false,
     val hideNames: Boolean = false,
+    val snoozeMinutes: Int = 15,
+    val lastBackup: Long = 0,
 )
 
 data class Occurrence(val reminder: Reminder, val key: Key, val due: Long)
 
 const val NAG_AFTER = 15 * 60_000L
-const val SNOOZE = 15 * 60_000L
 const val MISSED_AFTER = 60 * 60_000L
 private const val CATCH_UP = 12 * 60 * 60_000L
 
@@ -57,6 +66,7 @@ fun Reminder.runsOn(d: LocalDate): Boolean {
     if (d < start || (end != null && d > end)) return false
     return when (repeat) {
         Repeat.DAILY -> true
+        Repeat.ONCE -> d == start
         Repeat.WEEKDAYS -> weekdays and (1 shl (d.dayOfWeek.value - 1)) != 0
         Repeat.EVERY_N_DAYS -> ChronoUnit.DAYS.between(start, d) % everyDays.coerceAtLeast(1) == 0L
     }
@@ -128,7 +138,7 @@ fun Data.mark(keys: Collection<Key>, status: Status?, now: Long): Data {
     return next
 }
 
-fun Data.snooze(keys: Collection<Key>, now: Long): Data = copy(snoozes = snoozes + keys.map { it to now + SNOOZE })
+fun Data.snooze(keys: Collection<Key>, now: Long): Data = copy(snoozes = snoozes + keys.map { it to now + snoozeMinutes * 60_000L })
 
 /** Writes down past misses so that editing or pausing a reminder does not erase its history. */
 private fun Data.freeze(r: Reminder, now: Long, zone: ZoneId): Data {
@@ -149,6 +159,15 @@ fun Data.save(r: Reminder, now: Long, zone: ZoneId): Data {
         reminders = if (old == null) base.reminders + fresh else base.reminders.map { if (it.id == r.id) fresh else it },
         snoozes = base.snoozes.filterKeys { it.id != r.id },
     )
+}
+
+/** For a course begun before it was entered: logs every earlier dose as taken. Stock is the count left now, so it is not touched. */
+fun Data.backfill(id: Long, now: Long, zone: ZoneId): Data {
+    val r = reminders.find { it.id == id } ?: return this
+    val earlier = generateSequence(r.start) { it.plusDays(1) }.takeWhile { it <= dayOf(now, zone) }
+        .flatMap { on(it, zone) }.filter { it.reminder.id == id && it.due <= now && it.key !in log }
+        .associate { it.key to Entry(Status.TAKEN, 0) } // 0: the real time is unknown
+    return copy(log = log + earlier)
 }
 
 fun Data.delete(id: Long): Data = copy(
