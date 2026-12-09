@@ -2,6 +2,12 @@ package com.nudge.app
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,15 +64,46 @@ private fun DayList(data: Data, d: LocalDate, now: Long, today: LocalDate, color
                 val t = Instant.ofEpochMilli(logged).atZone(zone)
                 "taken " + time(t.hour * 60 + t.minute)
             } else ""
-            val end = when (s) { Status.TAKEN -> "done"; Status.SKIPPED -> "skipped"; Status.MISSED -> "log late"; null -> "tap" }
-            Pill(o.reminder.name, listOf("Due ${time(o.key.minute)}", at).filter { it.isNotBlank() }.joinToString(" · "), end, open = s != Status.MISSED) {
-                if (o.due > now + 12 * 60 * 60_000L) return@Pill
-                val done = s == Status.TAKEN || s == Status.SKIPPED
-                // a dose from before the reminder was entered must stay visible when un-ticked
-                val next = if (!done) Status.TAKEN else if (o.due < o.reminder.since) Status.MISSED else null
-                change(if (done) "Marked not done" else "Logged") { it.mark(listOf(o.key), next, System.currentTimeMillis()) }
+            val sub = listOf("Due ${time(o.key.minute)}", at).filter { it.isNotBlank() }.joinToString(" · ")
+            val onTap = {
+                if (o.due <= now + 12 * 60 * 60_000L) {
+                    val done = s == Status.TAKEN || s == Status.SKIPPED
+                    // a dose from before the reminder was entered must stay visible when un-ticked
+                    val next = if (!done) Status.TAKEN else if (o.due < o.reminder.since) Status.MISSED else null
+                    change(if (done) "Marked not done" else "Logged") { it.mark(listOf(o.key), next, System.currentTimeMillis()) }
+                }
             }
+            if (s == null) Pill(o.reminder.name, sub, "tap", onClick = onTap) else DoseRow(o.reminder.name, sub, s, onTap)
         }
+    }
+}
+
+/** Taken = solid, skipped = grey and struck out, missed = dashed red. */
+@Composable
+private fun DoseRow(name: String, sub: String, status: Status, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(40.dp)
+    val taken = status == Status.TAKEN
+    val missed = status == Status.MISSED
+    val fg = if (taken) Color.White else Ink
+    val line = if (missed) Danger else Ink
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp).heightIn(min = 58.dp)
+            .background(if (taken) Ink else if (missed) Color(0xFFFFF0F3) else Paper, shape)
+            .then(if (missed) Modifier.outline(dashed = true, color = Danger) else Modifier)
+            .clip(shape).clickable(role = Role.Button, onClickLabel = if (missed) "Log late" else "Mark not done", onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            T(name, 18, FontWeight.Bold, color = fg, modifier = if (status == Status.SKIPPED) Modifier.drawBehind {
+                drawLine(Ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 2.dp.toPx())
+            } else Modifier)
+            T(listOf(sub, when (status) { Status.SKIPPED -> "skipped"; Status.MISSED -> "missed · tap to log late"; else -> "" }).filter { it.isNotBlank() }.joinToString(" · "), 13, color = if (missed) Danger else fg)
+        }
+        Box(
+            Modifier.size(30.dp).background(if (taken) Color.White else Color.Transparent, CircleShape).border(2.dp, if (taken) Color.White else line, CircleShape),
+            Alignment.Center,
+        ) { T(when (status) { Status.TAKEN -> "✓"; Status.SKIPPED -> "–"; else -> "!" }, 15, FontWeight.ExtraBold, color = if (taken) Ink else line) }
     }
 }
 
@@ -108,7 +145,7 @@ private fun Month(data: Data, now: Long, today: LocalDate, streak: Int, change: 
                 }
             }
         }
-        T("Dark: all done. Outlined: some. Dashed: missed.", 13, modifier = Modifier.padding(8.dp))
+        T("Dark: all done. Half: some. Dashed: none.", 13, modifier = Modifier.padding(8.dp))
     }
 
     DayList(data, LocalDate.ofEpochDay(picked), now, today, Mint, change)
@@ -127,13 +164,15 @@ private fun Day(d: LocalDate, states: List<Status?>, today: Boolean, picked: Boo
         val shape = CircleShape
         val mark = when {
             full -> Modifier.background(Ink, shape)
-            done > 0 -> Modifier.outline(radius = 40)
+            done > 0 -> Modifier.outline(radius = 40).background(Brush.horizontalGradient(0.5f to Ink, 0.5f to Color.White), shape)
             Status.MISSED in states -> Modifier.outline(dashed = true)
             today -> Modifier.background(Coral, shape)
             else -> Modifier
         }
         Box(Modifier.padding(4.dp).then(mark), Alignment.Center) {
+            val half = done > 0 && !full
             T("${d.dayOfMonth}", 14, if (today) FontWeight.ExtraBold else FontWeight.Normal,
+                modifier = if (half) Modifier.background(Color.White, CircleShape).padding(horizontal = 5.dp, vertical = 1.dp) else Modifier,
                 color = if (full) Color.White else if (enabled) Ink else Ink.copy(alpha = 0.35f))
         }
     }

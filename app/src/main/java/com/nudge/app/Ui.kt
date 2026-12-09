@@ -110,11 +110,11 @@ fun Pill(title: String, sub: String = "", end: String = "", open: Boolean = true
     }
 }
 
-fun Modifier.outline(dashed: Boolean = false, radius: Int = 40) = drawBehind {
+fun Modifier.outline(dashed: Boolean = false, radius: Int = 40, color: Color = Ink) = drawBehind {
     val w = 2.dp.toPx()
     val r = minOf(radius.dp.toPx(), size.height / 2)
     drawRoundRect(
-        Ink, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), CornerRadius(r),
+        color, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), CornerRadius(r),
         style = Stroke(w, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null),
     )
 }
