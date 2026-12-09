@@ -1,5 +1,7 @@
 package com.nudge.app
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.BorderStroke
 import android.Manifest
@@ -207,7 +209,17 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
     val done = items.filter { data.status(it, now).let { s -> s == Status.TAKEN || s == Status.SKIPPED } }
     val next = open.firstOrNull()
     val streak = remember(data, now) { data.streak(now, zone) }
-    val canSnooze = next != null && next.due <= now && (data.snoozes[next.key] ?: 0) <= now
+    // Everything due now (or sharing the next time) goes into one capsule, ticked ones included.
+    val pending = if (alsoDue.size > 1) alsoDue else upcoming.takeIf { alsoDue.isEmpty() }.orEmpty().filter { rings(it) == next?.due }.ifEmpty { listOfNotNull(next) }
+    val minutes = pending.map { it.key.minute }.toSet()
+    val group = (pending + done.filter { it.key.minute in minutes }).sortedWith(compareBy({ it.key.minute }, { it.reminder.id }))
+    val grouped = group.size > 1
+    val snoozable = pending.filter { it.due <= now && (data.snoozes[it.key] ?: 0) <= now }
+
+    fun markAll(status: Status, message: String) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        change(message) { it.mark(pending.map { o -> o.key }, status, System.currentTimeMillis()) }
+    }
 
     fun mark(o: Occurrence, asked: Status?) {
         // a dose from before the reminder was entered must stay visible when un-ticked
@@ -230,7 +242,9 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
         }
         if (data.reminders.isNotEmpty()) WeekStrip(data, now, today) { go("history") }
         if (next != null) {
-            NextPill(next, now, data.snoozes[next.key]?.let(::snoozedTo)) { mark(next, Status.TAKEN) }
+            val snoozed = data.snoozes[next.key]?.let(::snoozedTo)
+            if (grouped) GroupPill(next, group, data, now, snoozed) { mark(it, if (data.log[it.key] == null) Status.TAKEN else null) }
+            else NextPill(next, now, snoozed) { mark(next, Status.TAKEN) }
         } else {
             Compartment(if (data.reminders.isEmpty()) "Nothing here yet" else "All clear", Mint) {
                 T(if (data.reminders.isEmpty()) "Add your first task, habit, medicine or workout." else "Nothing left for today.", modifier = Modifier.padding(horizontal = 8.dp))
@@ -238,17 +252,15 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
         }
         if (next != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Big(if (next.reminder.kind.isPill) "Taken" else "Done", Modifier.weight(1f)) { mark(next, Status.TAKEN) }
-                Big("Snooze", Modifier.weight(1f), solid = false, enabled = canSnooze) {
-                    change("Snoozed ${data.snoozeMinutes} minutes") { it.snooze(listOf(next.key), System.currentTimeMillis()) }
+                val pills = pending.all { it.reminder.kind.isPill }
+                val label = if (pending.size == 1) (if (pills) "Taken" else "Done") else (if (pills) "Take all ${pending.size}" else "All ${pending.size} done")
+                Big(label, Modifier.weight(if (pending.size > 1) 1.5f else 1f)) {
+                    if (pending.size == 1) mark(pending[0], Status.TAKEN) else markAll(Status.TAKEN, "${pending.size} marked done")
                 }
-                Big("Skip", Modifier.weight(1f), solid = false) { mark(next, Status.SKIPPED) }
-            }
-        }
-        if (alsoDue.size > 1) {
-            Big("Take all ${alsoDue.size} due now", Modifier.fillMaxWidth()) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                change("${alsoDue.size} marked done") { it.mark(alsoDue.map { o -> o.key }, Status.TAKEN, System.currentTimeMillis()) }
+                Big("Snooze", Modifier.weight(1f), solid = false, enabled = snoozable.isNotEmpty()) {
+                    change("Snoozed ${data.snoozeMinutes} minutes") { it.snooze(snoozable.map { o -> o.key }, System.currentTimeMillis()) }
+                }
+                Big("Skip", Modifier.weight(1f), solid = false) { markAll(Status.SKIPPED, "Skipped") }
             }
         }
         if (missed.isNotEmpty()) {
@@ -256,12 +268,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
                 missed.forEach { Pill(it.reminder.name, it.sub(), "log late") { mark(it, Status.TAKEN) } }
             }
         }
-        if (alsoDue.size > 1) {
-            Compartment("Also due now", Sun, "${alsoDue.size - 1}") {
-                alsoDue.drop(1).forEach { Pill(it.reminder.name, it.sub(), "tap") { mark(it, Status.TAKEN) } }
-            }
-        }
-        val rest = if (alsoDue.isEmpty()) upcoming.drop(1) else upcoming
+        val rest = upcoming - pending.toSet()
         if (rest.isNotEmpty()) {
             Compartment(if (rest.all { it.key.minute >= 17 * 60 }) "This evening" else "Later", Lilac, "${rest.size}") {
                 rest.forEach { o ->
@@ -271,9 +278,10 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
                 }
             }
         }
-        if (done.isNotEmpty()) {
+        val doneElsewhere = if (grouped) done - group.toSet() else done
+        if (doneElsewhere.isNotEmpty()) {
             Compartment("Done", Color.White, "tap to undo") {
-                done.forEach { o ->
+                doneElsewhere.forEach { o ->
                     val entry = data.log[o.key]
                     val at = entry?.at?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime().format(clock) }
                     val taken = entry?.status == Status.TAKEN
@@ -329,6 +337,41 @@ private fun NextPill(o: Occurrence, now: Long, snoozed: String?, onTaken: () -> 
             }
         }
         Box(Modifier.matchParentSize().outline(radius = 130))
+    }
+}
+
+/** One capsule for several things at once; tap a row to tick or untick it. */
+@Composable
+private fun GroupPill(next: Occurrence, group: List<Occurrence>, data: Data, now: Long, snoozed: String?, onTap: (Occurrence) -> Unit) {
+    val shape = RoundedCornerShape(topStart = 90.dp, topEnd = 90.dp, bottomStart = 56.dp, bottomEnd = 56.dp)
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Box(Modifier.matchParentSize().offset(y = 8.dp).background(Ink, shape))
+        Column(Modifier.fillMaxWidth().background(Color.White, shape).border(2.dp, Ink, shape).clip(shape)) {
+            Column(Modifier.fillMaxWidth().background(next.reminder.color()).padding(top = 28.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val wait = (next.due - now + 59_999) / 60_000
+                T((snoozed ?: if (next.due <= now) "Due now" else "In " + (if (wait < 60) "$wait min" else "${wait / 60} h ${wait % 60} min")) + " · ${group.size} together", 16)
+                T(time(next.key.minute), 40, FontWeight.ExtraBold)
+            }
+            Box(Modifier.fillMaxWidth().height(2.dp).background(Ink))
+            Column(Modifier.padding(bottom = 20.dp)) {
+                group.forEach { o ->
+                    val status = data.log[o.key]?.status
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = if (status == null) "Mark done" else "Undo") { onTap(o) }.padding(horizontal = 24.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            T(o.reminder.name, 18, FontWeight.ExtraBold)
+                            val detail = if (o.key.minute == next.key.minute) o.reminder.detail else o.sub()
+                            if (detail.isNotBlank()) T(detail, 13)
+                        }
+                        Box(Modifier.size(32.dp).background(if (status == Status.TAKEN) Ink else Color.White, CircleShape).border(2.dp, Ink, CircleShape), contentAlignment = Alignment.Center) {
+                            if (status != null) T(if (status == Status.TAKEN) "✓" else "–", 16, FontWeight.ExtraBold, color = if (status == Status.TAKEN) Color.White else Ink)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
