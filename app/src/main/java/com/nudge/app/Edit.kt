@@ -53,9 +53,9 @@ fun EditScreen(activity: MainActivity, old: Reminder?, go: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(old?.name ?: "") }
     var detail by rememberSaveable { mutableStateOf(old?.detail ?: "") }
     // stored as text so it survives rotation and the lock screen
-    var timesText by rememberSaveable { mutableStateOf((old?.times ?: listOf(8 * 60)).joinToString(",")) }
+    var timesText by rememberSaveable { mutableStateOf((old?.times ?: emptyList()).joinToString(",")) }
     val times = timesText.split(",").filter { it.isNotEmpty() }.map { it.toInt() }
-    var repeat by rememberSaveable { mutableStateOf(old?.repeat ?: Repeat.DAILY) }
+    var repeat by rememberSaveable { mutableStateOf(old?.repeat ?: Repeat.ONCE) }
     var weekdays by rememberSaveable { mutableIntStateOf(old?.weekdays ?: 127) }
     var everyDays by rememberSaveable { mutableStateOf("${old?.everyDays ?: 2}") }
     var startDay by rememberSaveable { mutableLongStateOf((old?.start ?: today).toEpochDay()) }
