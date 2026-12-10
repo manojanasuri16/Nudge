@@ -265,7 +265,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
         }
         if (missed.isNotEmpty()) {
             Compartment("Missed", Sun, "${missed.size}") {
-                missed.forEach { Pill(it.reminder.name, it.sub(), "log late") { mark(it, Status.TAKEN) } }
+                missed.forEach { Pill(it.reminder.name, it.sub(), "log late", badge = it.reminder) { mark(it, Status.TAKEN) } }
             }
         }
         val rest = upcoming - pending.toSet()
@@ -274,7 +274,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
                 rest.forEach { o ->
                     val course = o.reminder.courseDay(today)?.let { (day, total) -> "day $day of $total" }
                     val sub = data.snoozes[o.key]?.let(::snoozedTo) ?: listOfNotNull(o.sub(), course).joinToString(" · ")
-                    Pill(o.reminder.name, sub, "tap") { mark(o, Status.TAKEN) }
+                    Pill(o.reminder.name, sub, "tap", badge = o.reminder) { mark(o, Status.TAKEN) }
                 }
             }
         }
@@ -285,7 +285,7 @@ private fun TodayScreen(data: Data, go: (String) -> Unit, change: (String, (Data
                     val entry = data.log[o.key]
                     val at = entry?.at?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime().format(clock) }
                     val taken = entry?.status == Status.TAKEN
-                    Pill(o.reminder.name, if (taken && at != null) "taken $at" else o.sub(), if (taken) "done" else "skipped", open = false) { mark(o, null) }
+                    Pill(o.reminder.name, if (taken && at != null) "taken $at" else o.sub(), if (taken) "done" else "skipped", open = false, badge = o.reminder) { mark(o, null) }
                 }
             }
         }
@@ -360,6 +360,8 @@ private fun GroupPill(next: Occurrence, group: List<Occurrence>, data: Data, now
                         Modifier.fillMaxWidth().clickable(onClickLabel = if (status == null) "Mark done" else "Undo") { onTap(o) }.padding(horizontal = 24.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        KindBadge(o.reminder, 30.dp)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             T(o.reminder.name, 18, FontWeight.ExtraBold)
                             val detail = if (o.key.minute == next.key.minute) o.reminder.detail else o.sub()
@@ -422,7 +424,7 @@ private fun AllScreen(data: Data, go: (String) -> Unit) {
                             r.courseDay(today)?.takeIf { !ended }?.let { (day, total) -> "day $day of $total" },
                             if (r.alarm) "alarm" else null,
                         ).joinToString(" · ")
-                        Pill(r.name, sub, end, open = !ended && !r.paused) { go("detail:${r.id}") }
+                        Pill(r.name, sub, end, open = !ended && !r.paused, badge = r) { go("detail:${r.id}") }
                     }
                 }
             }

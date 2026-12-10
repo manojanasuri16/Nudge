@@ -73,14 +73,14 @@ private fun DayList(data: Data, d: LocalDate, now: Long, today: LocalDate, color
                     change(if (done) "Marked not done" else "Logged") { it.mark(listOf(o.key), next, System.currentTimeMillis()) }
                 }
             }
-            if (s == null) Pill(o.reminder.name, sub, "tap", onClick = onTap) else DoseRow(o.reminder.name, sub, s, onTap)
+            if (s == null) Pill(o.reminder.name, sub, "tap", badge = o.reminder, onClick = onTap) else DoseRow(o.reminder, sub, s, onTap)
         }
     }
 }
 
 /** Taken = solid, skipped = grey and struck out, missed = dashed red. */
 @Composable
-private fun DoseRow(name: String, sub: String, status: Status, onClick: () -> Unit) {
+private fun DoseRow(r: Reminder, sub: String, status: Status, onClick: () -> Unit) {
     val shape = RoundedCornerShape(40.dp)
     val taken = status == Status.TAKEN
     val missed = status == Status.MISSED
@@ -91,11 +91,13 @@ private fun DoseRow(name: String, sub: String, status: Status, onClick: () -> Un
             .background(if (taken) Ink else if (missed) Color(0xFFFFF0F3) else Paper, shape)
             .then(if (missed) Modifier.outline(dashed = true, color = Danger) else Modifier)
             .clip(shape).clickable(role = Role.Button, onClickLabel = if (missed) "Log late" else "Mark not done", onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = 22.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        KindBadge(r, ring = if (taken) Color.White else line)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            T(name, 18, FontWeight.Bold, color = fg, modifier = if (status == Status.SKIPPED) Modifier.drawBehind {
+            T(r.name, 18, FontWeight.Bold, color = fg, modifier = if (status == Status.SKIPPED) Modifier.drawBehind {
                 drawLine(Ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 2.dp.toPx())
             } else Modifier)
             T(listOf(sub, when (status) { Status.SKIPPED -> "skipped"; Status.MISSED -> "missed · tap to log late"; else -> "" }).filter { it.isNotBlank() }.joinToString(" · "), 13, color = if (missed) Danger else fg)

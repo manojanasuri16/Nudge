@@ -86,7 +86,7 @@ fun Modifier.press(source: MutableInteractionSource): Modifier {
 
 /** The pill: solid with a ledge while open, dashed once it is dealt with. */
 @Composable
-fun Pill(title: String, sub: String = "", end: String = "", open: Boolean = true, onClick: () -> Unit) {
+fun Pill(title: String, sub: String = "", end: String = "", open: Boolean = true, badge: Reminder? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(40.dp)
     Box(Modifier.fillMaxWidth().press(source).padding(bottom = 4.dp)) {
@@ -98,9 +98,10 @@ fun Pill(title: String, sub: String = "", end: String = "", open: Boolean = true
                     else Modifier.outline(dashed = true),
                 )
                 .clip(shape).clickable(source, ripple(), role = Role.Button, onClick = onClick)
-                .padding(horizontal = 22.dp, vertical = 8.dp),
+                .padding(start = if (badge != null) 12.dp else 22.dp, end = 22.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (badge != null) { KindBadge(badge); Spacer(Modifier.width(12.dp)) }
             Column(Modifier.weight(1f)) {
                 T(title, 18, FontWeight.Bold)
                 if (sub.isNotBlank()) T(sub, 13)
